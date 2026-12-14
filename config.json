@@ -1,0 +1,35 @@
+{
+  "connectors": {
+    "agent_watch": {
+      "enabled": true,
+      "db": "",
+      "backfill": 5,
+      "follow": true
+    },
+    "agent_jsonl": {
+      "enabled": true,
+      "path": "data/sample_claude.jsonl",
+      "format": "claude",
+      "interval": 1.5
+    },
+    "ctfd": {
+      "enabled": true,
+      "url": "http://127.0.0.1:8899",
+      "token": "",
+      "team": "range-sentinel",
+      "interval": 5
+    },
+    "suricata": {
+      "enabled": true,
+      "eve": "data/sample_eve.jsonl",
+      "mine": "127.0.0.1",
+      "with_flow": false
+    },
+    "generic": {
+      "enabled": false,
+      "url": "",
+      "source": "platform",
+      "interval": 8
+    }
+  }
+}

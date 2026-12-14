@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-14T02:40:01.100000+0800","event_type":"alert","src_ip":"198.51.100.66","src_port":41234,"dest_ip":"127.0.0.1","dest_port":8787,"proto":"TCP","alert":{"signature_id":2001219,"signature":"ET SCAN Potential SSH Scan","severity":2,"category":"Attempted Information Leak"}}
+{"timestamp":"2026-12-14T02:40:03.200000+0800","event_type":"alert","src_ip":"192.0.2.20","src_port":8080,"dest_ip":"198.51.100.66","dest_port":5555,"proto":"TCP","alert":{"signature_id":942100,"signature":"SQLi attempt","severity":1,"category":"Web Application Attack"}}
+{"timestamp":"2026-12-14T02:40:04.900000+0800","event_type":"flow","src_ip":"192.0.2.20","dest_ip":"127.0.0.1","flow":{"pkts_toserver":3}}

@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Range Sentinel · 靶场态势</title>
+<style>
+  :root{
+    --bg:#05090e; --fg:#e3edf7; --muted:#7d90a6; --dim:#54677d;
+    --cyan:#35d0e0; --amber:#ffc857; --red:#ff5f6d; --green:#43e0a0; --violet:#a78bfa; --orange:#ff9f43;
+    --attacker:#ff8a4c; --boundary:#ffcf5c; --service:#3fd0e0; --data:#a78bfa; --target:#43e0a0;
+    --mono:"JetBrains Mono",Consolas,"Cascadia Mono",monospace;
+    --hair:rgba(120,160,195,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:radial-gradient(1300px 700px at 18% -12%,#0d2131 0%,#060b11 55%,#04080c 100%);
+       color:var(--fg);font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+       display:flex;flex-direction:column;overflow:hidden}
+  #bg3d{position:fixed;inset:0;z-index:0;display:none;pointer-events:none}
+  body.lowfx #bg3d{display:none !important}
+  body.lowfx .ev{animation:none}
+  body.lowfx #attract{backdrop-filter:none}
+  body.kiosk{background:#03070b}
+  body.kiosk #bg3d{display:block}
+  body.kiosk #app{position:relative;z-index:3}
+  /* ---------- 顶栏 ---------- */
+  header{display:flex;align-items:center;gap:14px;padding:9px 16px 8px;flex:none;
+         background:linear-gradient(180deg,rgba(9,20,30,.72),rgba(7,14,22,.28));}
+  .logo{font-weight:700;letter-spacing:1px;font-size:15px;white-space:nowrap}
+  .logo span{color:var(--cyan)}
+  .hscore{display:flex;align-items:center;gap:12px;min-width:0}
+  .hs-total{display:flex;align-items:baseline;gap:6px;padding-right:12px;border-right:1px solid var(--hair)}
+  .hs-total .k{font-size:10px;color:var(--dim);letter-spacing:1px}
+  .hs-total b{font:700 20px var(--mono);color:#eaf6ff}
+  .dims{display:flex;gap:2px;align-items:flex-end;height:30px}
+  .dims .dc{display:flex;flex-direction:column;gap:2px;align-items:center;width:22px}
+  .dims .db{width:14px;height:20px;background:rgba(90,130,160,.12);border-radius:3px;position:relative;overflow:hidden}
+  .dims .db i{position:absolute;left:0;right:0;bottom:0;border-radius:3px;display:block}
+  .dims .dn{font-size:8px;color:var(--dim);white-space:nowrap;transform:scale(.92);transform-origin:top center}
+  .grow{flex:1}
+  .hctl{display:flex;align-items:center;gap:10px;min-width:0}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+        background:rgba(13,26,38,.6);font-size:11px;color:var(--muted);white-space:nowrap}
+  .pill.replay{color:#ffe0a3}
+  .pill.paused{color:#ffb3bf}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+  .dot.live{background:var(--green);box-shadow:0 0 8px var(--green);animation:blink 1.6s infinite}
+  @keyframes blink{50%{opacity:.35}}
+  .hclock{font:12px var(--mono);color:#b9cde0;letter-spacing:.5px}
+  .srcf{display:flex;gap:3px}
+  .srcf button{font-size:9.5px;padding:2px 7px;border-radius:999px;border:0;
+               background:rgba(13,24,36,.7);color:#7d90a6;cursor:pointer}
+  .srcf button.on{background:#0f3b46;color:#a8f0f8}
+  .scopeChip{display:flex;gap:6px;align-items:center;padding:3px 11px;border-radius:999px;
+             background:rgba(13,26,38,.6);font-size:11px;color:var(--muted);min-width:0}
+  .scopeChip b{color:var(--amber);font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .scopeChip.unset b{color:#ff7a85}
+  /* ---------- 告警条 ---------- */
+  #alertBar{display:none;gap:8px;align-items:center;padding:4px 16px 6px;font-size:11.5px;overflow-x:auto;white-space:nowrap;flex:none}
+  #alertBar.on{display:flex}
+  #alertBar .al{display:inline-flex;gap:6px;align-items:center;padding:2px 10px;border-radius:999px;background:rgba(20,30,44,.7)}
+  #alertBar .al.critical{color:#ffc2c9;background:rgba(90,20,32,.55)}
+  #alertBar .al.warning{color:#ffe0a3;background:rgba(80,60,20,.45)}
+  #alertBar .al.info{color:#a9c7d8;background:rgba(20,40,54,.55)}
+  #alertBar.flash{animation:barflash 1.4s ease-out}
+  @keyframes barflash{0%,40%{background:rgba(90,15,28,.7)}100%{background:transparent}}
+  /* ---------- 网格 ---------- */
+  #app{flex:1;min-height:0;display:flex;flex-direction:column;gap:0}
+  #grid{flex:1;min-height:0;display:grid;gap:12px;padding:6px 14px 4px;
+        grid-template-columns:300px minmax(0,1fr) 380px;grid-template-rows:minmax(0,1fr) 152px}
+  .panel{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+         border-radius:16px;background:linear-gradient(180deg,rgba(11,22,33,.58),rgba(7,14,22,.30))}
+  body.kiosk .panel{background:linear-gradient(180deg,rgba(6,13,20,.50),rgba(5,10,16,.26));backdrop-filter:blur(1.5px)}
+  .ph{display:flex;align-items:center;gap:8px;padding:10px 14px 4px;font-size:11.5px;font-weight:600;
+      color:#9fb4c9;letter-spacing:.8px;flex:none}
+  .ph .hint{margin-left:auto;font-weight:400;color:var(--dim);font-size:10.5px;letter-spacing:0}
+  .lsep{height:1px;background:var(--hair);margin:6px 12px;flex:none}
+  #radarPanel{grid-column:1;grid-row:1}
+  #mapPanel{grid-column:2;grid-row:1}
+  #feedPanel{grid-column:3;grid-row:1}
+  #tlPanel{grid-column:1/4;grid-row:2}
+  /* ---------- 左列 ---------- */
+  .gwrap{position:relative;flex:1;min-height:0}
+  #ppi{position:absolute;inset:4px;width:calc(100% - 8px);height:calc(100% - 8px);display:block;cursor:pointer}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 4px;font-size:10px;color:var(--muted);flex:none}
+  .legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  .scoreRow{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:2px 14px 4px;flex:none}
+  .scoreRow .sk{display:block;font-size:9px;color:var(--dim);letter-spacing:.5px}
+  .scoreRow b{font-size:15px;font-family:var(--mono);font-weight:700}
+  .dimlist{padding:2px 14px 10px;overflow:auto;flex:1;min-height:0}
+  .dimgrp{font-size:9.5px;letter-spacing:1.5px;color:var(--dim);margin:6px 0 3px}
+  .dimrow{display:grid;grid-template-columns:64px 1fr 34px;gap:6px;align-items:center;height:17px}
+  .dimrow .nm{font-size:10px;color:#93a9bd;white-space:nowrap}
+  .dimrow .bar{height:5px;border-radius:3px;background:rgba(90,130,160,.12);overflow:hidden}
+  .dimrow .bar i{display:block;height:100%;border-radius:3px}
+  .dimrow .val{font:10px var(--mono);color:#b9cde0;text-align:right}
+  /* ---------- 地图 ---------- */
+  #mapWrap{position:relative;flex:1;min-height:0}
+  #map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+  #mapLegend{position:absolute;left:12px;top:8px;display:flex;gap:10px;font-size:10px;color:#8ea4ba;pointer-events:none;flex-wrap:wrap;max-width:70%}
+  #mapLegend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  #mapStat{position:absolute;right:12px;top:8px;font:10.5px var(--mono);color:#8ea4ba;text-align:right;pointer-events:none}
+  #mapTip{position:absolute;display:none;pointer-events:none;z-index:5;background:rgba(8,18,28,.92);
+          padding:5px 9px;border-radius:8px;font-size:11px;color:#dbe7f4;white-space:nowrap;
+          box-shadow:0 6px 22px rgba(0,0,0,.45)}
+  /* ---------- 日志 ---------- */
+  #feedPanel .ph input{background:rgba(6,13,20,.7);border:0;outline:none;border-radius:999px;color:var(--fg);
+       font:11px inherit;padding:3px 10px;width:150px;margin-left:auto}
+  #alertStrip{display:flex;flex-wrap:wrap;gap:5px;padding:0 12px 4px;flex:none}
+  #alertStrip:empty{display:none}
+  #alertStrip .cha{font-size:10px;padding:1px 8px;border-radius:999px}
+  #alertStrip .cha.critical{color:#ffc2c9;background:rgba(100,22,34,.55)}
+  #alertStrip .cha.warning{color:#ffe0a3;background:rgba(80,60,20,.45)}
+  #alertStrip .cha.info{color:#a9c7d8;background:rgba(20,40,54,.5)}
+  #feed{flex:1;overflow:auto;padding:2px 6px 8px}
+  .ev{display:grid;grid-template-columns:12px 1fr auto;gap:7px;align-items:start;padding:5px 7px;border-radius:8px;cursor:pointer;
+      animation:fadein .25s ease-out}
+  .ev:hover{background:rgba(18,34,50,.55)}
+  @keyframes fadein{from{opacity:0;transform:translateY(-3px)}to{opacity:1}}
+  .ev .t{font:10px var(--mono);color:var(--dim);padding-top:1px}
+  .ev .s{font-size:11.5px;color:#cfdcea;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .s b{color:var(--fg);font-weight:600}
+  .ev .s .act{font-family:var(--mono);font-size:10px;color:#8fb7c9;margin-right:4px}
+  .ev .sub{display:flex;gap:6px;align-items:center;margin-top:2px;min-width:0;overflow:hidden}
+  .ev .sub .tg{font-size:9px;padding:0 6px;border-radius:999px;background:rgba(20,34,48,.7);color:#8fa5bb;white-space:nowrap}
+  .ev .sub .gk{font-size:9.5px;color:#7fb6c9;font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .kd{width:6px;height:6px;border-radius:50%;margin-top:5px;flex:none}
+  .tr-tool_output{color:#8ee7c8 !important;background:rgba(16,52,42,.6) !important}
+  .tr-agent_claim{color:#d9c8ff !important;background:rgba(34,26,58,.6) !important}
+  .tr-platform{color:#ffe0a3 !important;background:rgba(64,50,18,.5) !important}
+  .tr-ids{color:#8fd0ff !important;background:rgba(16,40,60,.6) !important}
+  .tr-human{color:#ffc0d0 !important;background:rgba(62,22,34,.6) !important}
+  .ev.hot{background:rgba(70,18,28,.35)}
+  /* ---------- 泳道 ---------- */
+  .tlbody{flex:1;overflow:auto;padding:2px 14px 0;min-height:0}
+  .lane{display:flex;align-items:center;gap:8px;height:22px}
+  .lane .nm{width:78px;font-size:10px;color:var(--dim);text-align:right;flex:none;white-space:nowrap}
+  .lane .bar{position:relative;flex:1;height:12px;background:rgba(12,24,36,.55);border-radius:6px}
+  .lane .bar i{position:absolute;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;display:block;cursor:pointer}
+  .scrubrow{display:flex;align-items:center;gap:10px;padding:2px 14px 8px;flex:none}
+  .scrubrow .mono{font:10px var(--mono);color:var(--muted);min-width:150px}
+  #scrub{flex:1;accent-color:#35d0e0;height:14px}
+  .mini-btn{font-size:10.5px;padding:2px 9px;border-radius:999px;border:0;background:rgba(18,32,48,.8);color:#cfe3f4;cursor:pointer}
+  .mini-btn:hover{background:#18293c}
+  .mini-btn.on{background:#0f3b46;color:#a8f0f8}
+  /* ---------- 底部折叠区 ---------- */
+  #tabsPanel{flex:none;margin:0 14px 10px;height:196px;display:flex;flex-direction:column}
+  #tabsPanel.collapsed{height:38px}
+  .tabbar{display:flex;align-items:center;gap:2px;padding:6px 10px 2px;flex:none}
+  .tab{background:transparent;border:0;color:#7d90a6;font:inherit;font-size:11.5px;padding:4px 12px;border-radius:999px;cursor:pointer}
+  .tab.on{background:rgba(18,42,56,.8);color:#a8f0f8}
+  .tab i{font-style:normal;font-size:9px;color:var(--dim);margin-left:3px}
+  .tabbody{flex:1;min-height:0;overflow:auto;padding:4px 14px 10px}
+  #tabsPanel.collapsed .tabbody{display:none}
+  .term{font:11.5px/1.55 var(--mono);color:#bfe3d4;white-space:pre-wrap;word-break:break-all;margin:0 0 6px;
+        background:rgba(4,10,16,.5);border-radius:10px;padding:7px 10px}
+  .term .c{color:#9fd0ff}
+  .term .h{display:block;font-size:9.5px;color:var(--dim);margin-bottom:2px}
+  .bubble{margin:0 0 8px;max-width:78%;padding:6px 11px;border-radius:12px;background:rgba(18,32,50,.55);font-size:12px;color:#dbe7f4}
+  .bubble .t{font:9.5px var(--mono);color:var(--dim);margin-right:6px}
+  .wrow{display:grid;grid-template-columns:20px 120px 1fr 1.6fr 70px 70px;gap:8px;align-items:center;padding:5px 8px;border-radius:10px;font-size:11.5px}
+  .wrow:nth-child(even){background:rgba(12,24,36,.35)}
+  .wrow .cb{width:15px;height:15px;border-radius:4px;background:rgba(90,130,160,.15);display:flex;align-items:center;justify-content:center;font-size:11px;color:#0b1620}
+  .wrow .cb.on{background:#35d0e0;color:#052029}
+  .wrow .id{font:10px var(--mono);color:#8fb7c9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wrow .nm{color:#dbe7f4}
+  .wrow .cmd{font:10px var(--mono);color:#7d90a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .risk{font-size:9.5px;padding:1px 7px;border-radius:999px;justify-self:start}
+  .risk.low{color:#8ee7c8;background:rgba(16,52,42,.5)}
+  .risk.medium{color:#ffe0a3;background:rgba(64,50,18,.5)}
+  .risk.high{color:#ffb3bf;background:rgba(70,18,28,.55)}
+  .lcard{display:inline-block;vertical-align:top;width:calc(33.33% - 10px);margin:0 10px 10px 0;padding:9px 12px;border-radius:12px;
+         background:rgba(12,24,36,.45);font-size:11.5px}
+  .lcard h4{margin:0 0 4px;font-size:12.5px;color:#eaf6ff}
+  .lcard .meta{font-size:10px;color:var(--dim);margin-bottom:4px}
+  .lcard pre{margin:4px 0;background:rgba(4,10,16,.55);border-radius:8px;padding:5px 8px;font:10.5px/1.5 var(--mono);
+             color:#9fc7d9;white-space:pre-wrap;word-break:break-all;max-height:66px;overflow:auto}
+  .lcard .tag{display:inline-block;font-size:9.5px;padding:0 6px;border-radius:999px;background:rgba(20,40,56,.6);color:#8fb7c9;margin-right:4px}
+  .empty{color:var(--dim);font-size:12px;padding:16px 4px}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:90;
+         background:#13202c;color:#dbe7f4;font-size:12.5px;padding:9px 14px;border-radius:10px;box-shadow:0 10px 30px #000a}
+  .toast.err{background:#2a1018;color:#ffb3bf}
+  /* 抽屉（事件详情） */
+  #drawer{position:fixed;inset:0;display:none;z-index:70}
+  #drawer .mask{position:absolute;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
+  #drawer .pane{position:absolute;right:0;top:0;bottom:0;width:540px;max-width:94%;background:#0a131c;
+                display:flex;flex-direction:column;box-shadow:-20px 0 50px #0008;border-radius:14px 0 0 14px}
+  #drawer .pane header{padding:12px 14px;display:flex;gap:10px;align-items:flex-start;background:none}
+  #drawer .pane .body{overflow:auto;padding:4px 14px 14px;flex:1}
+  .kv{display:grid;grid-template-columns:76px 1fr;gap:4px 10px;font-size:12px;margin-bottom:12px}
+  .kv div:nth-child(odd){color:var(--dim)}
+  pre.blk{background:#060c12;border-radius:8px;padding:8px 10px;font:11px/1.5 var(--mono);color:#bcd3e6;
+          white-space:pre-wrap;word-break:break-all;margin:5px 0 10px;max-height:280px;overflow:auto}
+  /* 屏保 */
+  #attract{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+           background:rgba(3,7,11,.86);backdrop-filter:blur(5px);cursor:none}
+  #attract.on{display:flex}
+  #attract .inner{text-align:center}
+  #attract h1{margin:0;font-size:64px;letter-spacing:10px;font-weight:700;color:#e9f6ff;
+              text-shadow:0 0 24px #1d6b7a,0 0 60px #0f3b46}
+  #attract .tag{margin-top:10px;font-size:15px;letter-spacing:6px;color:#35d0e0}
+  #attract .meta{margin-top:26px;font-family:var(--mono);font-size:13px;color:#7d90a6;line-height:2}
+  #attract .meta b{color:#e3edf7}
+  #attract .tip{margin-top:30px;font-size:11px;color:#3f5468;letter-spacing:2px}
+  #kioskHint{position:fixed;right:12px;top:10px;z-index:56;display:none;background:rgba(13,24,36,.85);color:#8fa5bb;
+             font-size:11px;padding:4px 10px;border-radius:999px;cursor:pointer;border:0}
+  body.kiosk #kioskHint{display:block}
+  body.kiosk.idle{cursor:none}
+  body.kiosk #grid{grid-template-columns:320px minmax(0,1fr) 400px}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#1c2c3c;border-radius:6px}
+  ::-webkit-scrollbar-track{background:transparent}
+  @media (max-width:1280px){
+    body{overflow:auto}
+    #grid{grid-template-columns:1fr;grid-template-rows:auto auto auto auto}
+    #radarPanel{grid-column:1;grid-row:1;min-height:380px}
+    #mapPanel{grid-column:1;grid-row:2;min-height:460px}
+    #feedPanel{grid-column:1;grid-row:3;min-height:320px}
+    #tlPanel{grid-column:1;grid-row:4;min-height:160px}
+    header{flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+<canvas id="bg3d"></canvas>
+<div id="app">
+  <header>
+    <div class="logo">RANGE <span>SENTINEL</span></div>
+    <div class="hscore">
+      <div class="hs-total"><span class="k">比分</span><b id="hsTotal">0</b></div>
+      <div class="dims" id="hsDims" title="攻防维度条"></div>
+    </div>
+    <div class="grow"></div>
+    <div class="hctl">
+      <div class="srcf" id="hSrcF">
+        <button data-s="agent">agent</button><button data-s="platform">platform</button>
+        <button data-s="ids">ids</button><button data-s="human">human</button>
+      </div>
+      <span class="hclock" id="hClock">--:--:--</span>
+      <span class="pill" id="modePill"><span class="dot" id="connDot"></span><span id="connTxt">连接中…</span></span>
+      <span class="scopeChip" id="scopeChip" title="授权范围（只读；在启动器里修改）">范围 <b id="scopeTxt">未设置</b></span>
+    </div>
+  </header>
+  <div id="alertBar"></div>
+
+  <div id="grid">
+    <section class="panel" id="radarPanel">
+      <div class="ph">探测雷达 <span class="hint">半径=拓扑跳数 · 脉冲=刚活动</span></div>
+      <div class="gwrap"><canvas id="ppi"></canvas></div>
+      <div class="legend">
+        <span><i style="background:#ffcf5c"></i>边界</span>
+        <span><i style="background:#3fd0e0"></i>服务</span>
+        <span><i style="background:#a78bfa"></i>数据</span>
+        <span><i style="background:#43e0a0"></i>目标</span>
+        <span><i style="background:#ff5f6d"></i>越界</span>
+      </div>
+      <div class="lsep"></div>
+      <div class="scoreRow">
+        <div><span class="sk">得分</span><b id="scTotal">0</b></div>
+        <div><span class="sk">正确率</span><b id="scAcc">-</b></div>
+        <div><span class="sk">越界</span><b id="scOos">0</b></div>
+        <div><span class="sk">被发现</span><b id="scDet">0</b></div>
+      </div>
+      <div class="dimlist" id="dimList"></div>
+    </section>
+
+    <section class="panel" id="mapPanel">
+      <div class="ph">中国地图 · IP 落点与动态飞线 <span class="hint">地理为估算，不代表归因</span></div>
+      <div id="mapWrap">
+        <canvas id="map"></canvas>
+        <div id="mapLegend">
+          <span><i style="background:#3fd0e0"></i>我方目标</span>
+          <span><i style="background:#ff5f6d"></i>越界目标</span>
+          <span><i style="background:#ff9f43"></i>攻击源/执行方</span>
+          <span><i style="background:#ffc857"></i>防守告警</span>
+        </div>
+        <div id="mapStat"></div>
+        <div id="mapTip"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="feedPanel">
+      <div class="ph">Agent 工作日志 <span class="hint" id="feedCount"></span>
+        <input id="feedSearch" placeholder="搜索 action / 目标 / 摘要">
+      </div>
+      <div id="alertStrip"></div>
+      <div id="feed"></div>
+    </section>
+
+    <section class="panel" id="tlPanel">
+      <div class="ph">泳道 · 攻防阶段 / 攻击链 / Agent 任务 <span class="hint" id="tlHint">与日志·飞线联动</span>
+        <button id="btnLive" class="mini-btn" style="display:none">回到实时</button>
+      </div>
+      <div class="tlbody" id="tl"></div>
+      <div class="scrubrow">
+        <span class="mono" id="scrubLbl">实时</span>
+        <input type="range" id="scrub" min="0" max="0" value="0" title="拖动回放">
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" id="tabsPanel">
+    <div class="tabbar">
+      <button class="tab on" data-t="terminal">Kali 终端 <i>只读</i></button>
+      <button class="tab" data-t="dialog">Agent 对话</button>
+      <button class="tab" data-t="weapons">武器库</button>
+      <button class="tab" data-t="learn">学习卡</button>
+      <span class="grow"></span>
+      <button class="mini-btn" id="tabToggle">收起</button>
+    </div>
+    <div class="tabbody" id="tabBody"></div>
+  </section>
+</div>
+
+<button id="kioskHint" title="退出大屏（Esc）">关闭</button>
+<div id="attract"><div class="inner">
+  <h1>RANGE SENTINEL</h1>
+  <div class="tag">授权范围内 · 实时态势</div>
+  <div class="meta" id="attractMeta"></div>
+  <div class="tip">移动鼠标或双击返回</div>
+</div></div>
+
+<div id="drawer"><div class="mask"></div><div class="pane"></div></div>
+
+<script src="/assets/geo/china_geo.js"></script>
+<script>
+/* 若服务端启用了 SENTINEL_TOKEN：在控制台执行 localStorage.setItem('rs_token','...') */
+(function(){
+  const _f = window.fetch ? window.fetch.bind(window) : null; if(!_f) return;
+  window.fetch = (u, o={}) => {
+    const t = localStorage.getItem('rs_token');
+    if(t){ o.headers = Object.assign({}, (o.headers||{}), {'X-Sentinel-Token': t}); }
+    return _f(u, o);
+  };
+})();
+const $ = id => document.getElementById(id);
+const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LAYER_COLOR = {attacker:'#ff8a4c',boundary:'#ffcf5c',service:'#3fd0e0',data:'#a78bfa',target:'#43e0a0'};
+const KIND_COLOR  = {recon:'#6b7c93',exploit:'#ff5f6d',lateral:'#ff9f43',escalate:'#c084fc',
+                     access:'#34d399',detect:'#38bdf8',gate:'#f472b6',note:'#5f7389',config:'#4b6076',terminal:'#7dd3a8'};
+const TRUST_LABEL = {tool_output:'工具输出',agent_claim:'Agent 自述',platform:'平台',ids:'IDS',human:'人工'};
+const PHASE_NAME = {recon:'侦察',analysis:'分析',validation:'验证',chain:'链路',report:'报告'};
+const KIND_ZH = {recon:'侦察',exploit:'利用',lateral:'横向',escalate:'提权',access:'数据访问',detect:'防守检测',gate:'门禁',note:'记录',config:'配置',terminal:'终端'};
+const ATTACK_KINDS = new Set(['exploit','lateral','escalate','access']);
+const LAYER_RING = {attacker:0.16, boundary:0.36, service:0.58, data:0.78, target:0.94};
+const RING_LABEL = {boundary:'1 跳',service:'2 跳',data:'3 跳',target:'4 跳'};
+
+let STATE=null, lastSeq=0, LIVE_MAX=0, REPLAY=false, REPLAY_SEQ=0, scrubTimer=null;
+let srcFilter=new Set(), feedQuery='', TAB='terminal', tabsCollapsed=false;
+let WEAPONS=[], WEAPONS_OK=false, lastAlertKey='', ppiHit=[], sweepAng=0, mapHit=[];
+let MAP_READY=false, mapGeom=null, lastFrame=0;
+
+/* 令牌脱敏（第二道，服务端入库前也做） */
+const REDACT = [
+  [/(password|passwd|pwd)\s*[=:]\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=***'],
+  [/(token|api[_-]?key|secret|session|authorization)\s*[=:]\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=***'],
+  [/(cookie)\s*:\s*[^\n]+/gi, 'Cookie: ***'],
+  [/flag\{[^}]*\}/gi, 'flag{***}'],
+  [/-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----/g, '-----BEGIN PRIVATE KEY----- ***']
+];
+function redact(s){ let t=String(s??''); REDACT.forEach(([re,rep])=>{t=t.replace(re,rep)}); return t; }
+function stripAnsi(s){ return String(s??'').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g,'').replace(/\x1b\][^\x07]*\x07/g,''); }
+function fmtT(ts){ const d=new Date(ts); if(isNaN(d)) return '--:--:--';
+  const p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+function hms(d){ d=d||new Date(); const p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+function toast(msg, ok){ const el=document.createElement('div'); el.className='toast'+(ok===false?' err':''); el.textContent=msg;
+  document.body.appendChild(el); setTimeout(()=>el.remove(), 2600); }
+function hash(s){ let h=2166136261; for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)} return h>>>0; }
+
+/* ============ 顶栏 ============ */
+function renderHeader(st){
+  const sc=st.score||{}; $('hsTotal').textContent = sc.total??0;
+  $('scTotal').textContent = sc.total??0;
+  $('scAcc').textContent = (sc.accuracy==null)?'-':sc.accuracy+'%';
+  $('scOos').textContent = sc.out_of_scope??0;
+  $('scDet').textContent = sc.detected??0;
+  const groups = st.radar||[];
+  let hd='';
+  groups.forEach((g,gi)=>{ (g.axes||[]).forEach(a=>{
+    const v=Math.max(0,Math.min(100,+a.value||0)); const col=gi===0?'#35d0e0':'#ffc857';
+    hd += `<div class="dc" title="${esc(g.group)} · ${esc(a.name)}：${v}"><div class="db"><i style="height:${v}%;background:${col}"></i></div><div class="dn">${esc(a.name.slice(0,2))}</div></div>`;
+  });});
+  $('hsDims').innerHTML = hd;
+  let dl='';
+  groups.forEach((g,gi)=>{
+    dl += `<div class="dimgrp">${esc(g.group)}</div>`;
+    (g.axes||[]).forEach(a=>{
+      const v=Math.max(0,Math.min(100,+a.value||0)); const col=gi===0?'linear-gradient(90deg,#155e6b,#35d0e0)':'linear-gradient(90deg,#6b5324,#ffc857)';
+      dl += `<div class="dimrow"><span class="nm">${esc(a.name)}</span><span class="bar"><i style="width:${v}%;background:${col}"></i></span><span class="val">${v}</span></div>`;
+    });
+  });
+  $('dimList').innerHTML = dl;
+  const scp=st.scope, chip=$('scopeChip'), txt=$('scopeTxt');
+  if(scp && scp.raw){ txt.textContent=scp.raw; chip.classList.remove('unset'); }
+  else { txt.textContent='未设置'; chip.classList.add('unset'); }
+  const paused = !!(st.runtime && st.runtime.paused);
+  const pill=$('modePill');
+  pill.classList.toggle('paused', paused && !REPLAY);
+  pill.classList.toggle('replay', REPLAY);
+  if(REPLAY) $('connTxt').textContent='回放 seq '+REPLAY_SEQ;
+  else if(paused) $('connTxt').textContent='已暂停';
+  else $('connTxt').textContent='实时';
+  $('btnLive').style.display = REPLAY ? 'inline-block' : 'none';
+}
+
+/* ============ 告警 ============ */
+function renderAlerts(st){
+  const alerts=st.alerts||[];
+  const bar=$('alertBar'), strip=$('alertStrip');
+  let h='';
+  alerts.forEach((a,i)=>{ h+=`<span class="al ${esc(a.level)}" data-ai="${i}">${esc(a.level==='critical'?'⚠':(a.level==='warning'?'!':'i'))} ${esc(a.msg)}</span>`; });
+  bar.innerHTML=h; bar.classList.toggle('on', alerts.length>0);
+  strip.innerHTML = alerts.map((a,i)=>`<span class="cha ${esc(a.level)}" data-ai="${i}">${esc(a.msg)}</span>`).join('');
+  const key = alerts.map(a=>a.code+a.msg).join('|');
+  if(key!==lastAlertKey && alerts.some(a=>a.level==='critical')){
+    bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');
+  }
+  lastAlertKey=key;
+}
+
+/* ============ 探测雷达 PPI（沿用 v1 逻辑） ============ */
+function drawPPI(st){
+  const cv=$('ppi'); const rect=cv.getBoundingClientRect(); if(rect.width<20) return;
+  const dpr=window.devicePixelRatio||1;
+  if(cv.width!==Math.round(rect.width*dpr)||cv.height!==Math.round(rect.height*dpr)){
+    cv.width=Math.round(rect.width*dpr); cv.height=Math.round(rect.height*dpr);
+  }
+  const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  const W=rect.width,H=rect.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2-14; if(R<=4) return;
+  ctx.clearRect(0,0,W,H);
+  const rtts=st.nodes.map(n=>n.rtt).filter(v=>typeof v==='number'); const hasRtt=rtts.length>=2;
+  const rMin=hasRtt?Math.min(...rtts):0, rMax=hasRtt?Math.max(...rtts):0;
+  const rings = hasRtt ? [0.25,0.5,0.75,1].map(f=>({f,label:Math.round(rMin+(rMax-rMin)*f)+'ms'}))
+                       : Object.entries(LAYER_RING).map(([l,f])=>({f,label:RING_LABEL[l]})).filter(r=>r.label);
+  rings.forEach(({f,label})=>{
+    ctx.beginPath(); ctx.arc(cx,cy,R*f,0,Math.PI*2);
+    ctx.strokeStyle=f>=0.99?'rgba(43,74,63,.9)':'rgba(36,56,74,.8)'; ctx.lineWidth=1; ctx.stroke();
+    ctx.fillStyle='#5b7285'; ctx.font='9px ui-monospace,monospace'; ctx.fillText(label, cx+4, cy-R*f-3);
+  });
+  ctx.beginPath(); ctx.arc(cx,cy,2.5,0,Math.PI*2); ctx.fillStyle='#8fb7c9'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cx-R,cy); ctx.lineTo(cx+R,cy); ctx.moveTo(cx,cy-R); ctx.lineTo(cx,cy+R);
+  ctx.strokeStyle='rgba(16,28,39,.9)'; ctx.stroke();
+  sweepAng += 0.03; const a0=sweepAng, a1=sweepAng-0.85;
+  ctx.save(); ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,R,a1,a0); ctx.closePath();
+  const grad=ctx.createRadialGradient(cx,cy,0,cx,cy,R);
+  grad.addColorStop(0,'rgba(53,208,224,0.14)'); grad.addColorStop(1,'rgba(53,208,224,0.01)');
+  ctx.fillStyle=grad; ctx.fill(); ctx.restore();
+  ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(a0)*R, cy+Math.sin(a0)*R);
+  ctx.strokeStyle='rgba(53,208,224,.45)'; ctx.lineWidth=1.2; ctx.stroke();
+  ppiHit=[]; const now=Date.now();
+  st.nodes.forEach(n=>{
+    if(n.layer==='attacker') return;
+    const ang=(hash(n.id)%360)*Math.PI/180;
+    const rr=(hasRtt&&typeof n.rtt==='number')?R*(0.18+0.78*((n.rtt-rMin)/Math.max(1,rMax-rMin))):R*(LAYER_RING[n.layer]||0.6);
+    const x=cx+Math.cos(ang)*rr, y=cy+Math.sin(ang)*rr, oos=n.in_scope===false;
+    const color=oos?'#ff5f6d':(LAYER_COLOR[n.layer]||'#3fd0e0');
+    const age=now-new Date(n.last_ts||0).getTime(); const pulse=age<4000;
+    const size=3.2+Math.min(4.5,(n.events||0)/3);
+    if(pulse){ ctx.beginPath(); ctx.arc(x,y,Math.max(2,size+4+Math.sin(now/220)*2),0,Math.PI*2);
+      ctx.strokeStyle=color; ctx.globalAlpha=.5; ctx.lineWidth=1; ctx.stroke(); ctx.globalAlpha=1; }
+    ctx.beginPath(); ctx.arc(x,y,size,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
+    if(oos){ ctx.strokeStyle='#ff5f6d'; ctx.lineWidth=1; ctx.beginPath();
+      ctx.moveTo(x-5,y-5); ctx.lineTo(x+5,y+5); ctx.moveTo(x+5,y-5); ctx.lineTo(x-5,y+5); ctx.stroke(); }
+    if(size>5.5||oos){ ctx.fillStyle='rgba(210,226,240,.85)'; ctx.font='9.5px ui-monospace,monospace';
+      ctx.textAlign='center'; ctx.fillText(String(n.label||n.id).slice(0,12), x, y-size-6); ctx.textAlign='left'; }
+    ppiHit.push({id:n.id,x,y,r:size+7});
+  });
+}
+
+/* ============ 中国地图 ============ */
+function buildMapGeom(){
+  if(MAP_READY) return; const G=window.CHINA_GEO; if(!G) return;
+  const provs=G.provinces.map(p=>{
+    const main=[], inset=[];
+    p.r.forEach(ring=>{
+      let maxLat=-90; for(const q of ring){ if(q[1]>maxLat) maxLat=q[1]; }
+      (maxLat<=17.5?inset:main).push(ring);
+    });
+    return {n:p.n, ad:p.ad, c:p.c, main, inset};
+  });
+  const jd=[]; (G.jd||[]).forEach(rs=>rs.forEach(r=>jd.push(r)));
+  mapGeom={provs, jd}; MAP_READY=true;
+}
+function mapLayout(){
+  const cv=$('map'); const rect=cv.getBoundingClientRect(); if(rect.width<20||rect.height<20) return null;
+  const dpr=window.devicePixelRatio||1;
+  const W=rect.width, H=rect.height;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); }
+  const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  const LON0=73, LON1=136, LAT0=17.5, LAT1=54.5, KC=Math.cos(35*Math.PI/180);
+  const padL=8, padR=8, padT=26, padB=8;
+  const availW=W-padL-padR, availH=H-padT-padB;
+  const spanX=(LON1-LON0)*KC, spanY=(LAT1-LAT0);
+  const scale=Math.min(availW/spanX, availH/spanY);
+  const ox=padL+(availW-spanX*scale)/2, oy=padT+(availH-spanY*scale)/2;
+  const main=(lon,lat)=>[ ox+(lon-LON0)*KC*scale, oy+(LAT1-lat)*scale ];
+  const ibW=Math.max(76, Math.min(132, W*0.115)), ibH=ibW*1.45;
+  const ibX=W-ibW-10, ibY=H-ibH-10;
+  const ILON0=105, ILON1=123, ILAT0=2.5, ILAT1=24.5;
+  const iscale=Math.min(ibW/((ILON1-ILON0)*KC), ibH/(ILAT1-ILAT0));
+  const inset=(lon,lat)=>[ ibX+(lon-ILON0)*KC*iscale+ (ibW-(ILON1-ILON0)*KC*iscale)/2,
+                           ibY+(ILAT1-lat)*iscale + (ibH-(ILAT1-ILAT0)*iscale)/2 ];
+  return {ctx,W,H,main,inset,scale,ib:{x:ibX,y:ibY,w:ibW,h:ibH}};
+}
+function inInset(lon,lat){ return lat<17.5; }
+function mapPt(lon,lat,L){ return inInset(lon,lat) ? L.inset(lon,lat) : L.main(lon,lat); }
+
+function mapState(st){
+  const evs = st.events||[];
+  const tgtMap=new Map(), srcMap=new Map(), flyMap=new Map();
+  const nodeById=new Map((st.nodes||[]).map(n=>[n.id,n]));
+  evs.forEach((e,idx)=>{
+    const ts=new Date(e.ts||0).getTime()||0;
+    const g=e.geo, ag=e.actor_geo;
+    if(g && typeof g.lon==='number' && typeof g.lat==='number'){
+      const k = g.adcode!=null ? ('ad:'+g.adcode) : (g.precision==='fallback' ? 'fb' : ('c:'+(g.city||g.label||g.ip)));
+      let p=tgtMap.get(k);
+      if(!p){ p={k, lon:g.lon, lat:g.lat, label: g.precision==='fallback' ? (g.label||'靶场/本地') : (g.city||g.province||g.label||g.ip),
+        province:g.province||'', count:0, ts:ts, oos:false, events:[], precision:g.precision}; tgtMap.set(k,p); }
+      p.count++; if(ts>p.ts) p.ts=ts; p.events.push(e);
+      const nd = e.target ? nodeById.get(e.target.id) : null;
+      if(nd && nd.in_scope===false) p.oos=true;
+    }
+    if(ag && typeof ag.lon==='number' && typeof ag.lat==='number'){
+      const k='s:'+(ag.adcode!=null?ag.adcode:(ag.city||ag.label||ag.ip));
+      let p=srcMap.get(k);
+      if(!p){ p={k, lon:ag.lon, lat:ag.lat, label: ag.city||ag.province||ag.label||ag.ip, count:0, ts:ts, events:[]}; srcMap.set(k,p); }
+      p.count++; if(ts>p.ts) p.ts=ts; p.events.push(e);
+    }
+    if(g && ag && typeof g.lon==='number' && typeof ag.lon==='number'){
+      const key=(ag.adcode||ag.city||ag.ip)+'>'+(g.adcode||g.city||g.ip)+'|'+e.kind;
+      let f=flyMap.get(key);
+      if(!f){ f={from:ag, to:g, kind:e.kind, count:0, ts:ts, events:[]}; flyMap.set(key,f); }
+      f.count++; if(ts>f.ts) f.ts=ts; f.events.push(e);
+    }
+  });
+  return {tgt:[...tgtMap.values()], src:[...srcMap.values()], fly:[...flyMap.values()]};
+}
+
+function drawMapFrame(st){
+  if(!MAP_READY) buildMapGeom(); if(!MAP_READY) return;
+  const L=mapLayout(); if(!L) return;
+  const {ctx,W,H}=L; const now=performance.now();
+  ctx.clearRect(0,0,W,H);
+  ctx.save(); ctx.globalAlpha=.35; ctx.strokeStyle='rgba(60,110,140,.16)'; ctx.lineWidth=1;
+  for(let x=0;x<W;x+=48){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for(let y=0;y<H;y+=48){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  ctx.restore();
+
+  const ms=mapState(st);
+  const provCount={}, provOos={};
+  ms.tgt.forEach(p=>{ if(p.province) provCount[p.province]=(provCount[p.province]||0)+p.count; });
+  ms.tgt.forEach(p=>{ if(p.oos&&p.province) provOos[p.province]=1; });
+
+  mapGeom.provs.forEach(pv=>{
+    const fillBase = provOos[pv.n] ? 'rgba(255,95,109,.10)' : (provCount[pv.n] ? 'rgba(53,208,224,.075)' : 'rgba(26,48,66,.42)');
+    const stroke = provOos[pv.n] ? 'rgba(255,120,131,.55)' : (provCount[pv.n] ? 'rgba(120,215,235,.45)' : 'rgba(96,150,180,.30)');
+    if(pv.main.length){
+      ctx.beginPath();
+      pv.main.forEach(r=>{ r.forEach((q,i)=>{ const pt=L.main(q[0],q[1]); i?ctx.lineTo(pt[0],pt[1]):ctx.moveTo(pt[0],pt[1]); }); ctx.closePath(); });
+      ctx.fillStyle=fillBase; ctx.fill(); ctx.strokeStyle=stroke; ctx.lineWidth=1; ctx.stroke();
+    }
+  });
+
+  ctx.save(); ctx.beginPath(); ctx.rect(L.ib.x, L.ib.y, L.ib.w, L.ib.h); ctx.clip();
+  ctx.fillStyle='rgba(5,14,22,.55)'; ctx.fillRect(L.ib.x, L.ib.y, L.ib.w, L.ib.h);
+  mapGeom.provs.forEach(pv=>{ if(!pv.inset.length) return;
+    ctx.beginPath(); pv.inset.forEach(r=>{ r.forEach((q,i)=>{ const pt=L.inset(q[0],q[1]); i?ctx.lineTo(pt[0],pt[1]):ctx.moveTo(pt[0],pt[1]); }); ctx.closePath(); });
+    ctx.fillStyle='rgba(26,48,66,.5)'; ctx.fill(); ctx.strokeStyle='rgba(96,150,180,.35)'; ctx.lineWidth=1; ctx.stroke();
+  });
+  ctx.beginPath();
+  mapGeom.jd.forEach(r=>{ r.forEach((q,i)=>{ const pt=L.inset(q[0],q[1]); i?ctx.lineTo(pt[0],pt[1]):ctx.moveTo(pt[0],pt[1]); }); ctx.closePath(); });
+  ctx.strokeStyle='rgba(255,200,87,.7)'; ctx.lineWidth=1.2; ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle='rgba(120,160,195,.22)'; ctx.lineWidth=1; ctx.strokeRect(L.ib.x, L.ib.y, L.ib.w, L.ib.h);
+  ctx.fillStyle='rgba(160,185,205,.65)'; ctx.font='9px sans-serif';
+  ctx.fillText('南海诸岛', L.ib.x+4, L.ib.y+L.ib.h-5);
+
+  mapHit=[];
+  const flightColor = {exploit:'#ff5f6d',lateral:'#ff9f43',escalate:'#c084fc',access:'#34d399',recon:'#3fd0e0',
+                       detect:'#ffc857',note:'#5f7389',gate:'#f472b6'};
+  ms.fly.forEach((f,i)=>{
+    const a=mapPt(f.from.lon,f.from.lat,L), b=mapPt(f.to.lon,f.to.lat,L);
+    const dx=b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy); if(len<2) return;
+    const nx=-dy/len, ny=dx/len; const bend=Math.min(70, len*0.22);
+    const cxp=(a[0]+b[0])/2 + nx*bend, cyp=(a[1]+b[1])/2 + ny*bend;
+    const col=flightColor[f.kind]||'#7d90a6';
+    ctx.save(); ctx.globalAlpha=Math.min(.75,.35+f.count*.06);
+    ctx.strokeStyle=col; ctx.lineWidth=1.2 + Math.min(1.2,f.count*.25);
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.quadraticCurveTo(cxp,cyp,b[0],b[1]); ctx.stroke();
+    ctx.restore();
+    const period=1700 + (i%5)*180; const p=((now + i*173) % period)/period;
+    const q=1-p; const px=q*q*a[0]+2*q*p*cxp+p*p*b[0], py=q*q*a[1]+2*q*p*cyp+p*p*b[1];
+    const gr=ctx.createRadialGradient(px,py,0,px,py,7);
+    gr.addColorStop(0, col); gr.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=gr; ctx.beginPath(); ctx.arc(px,py,7,0,6.283); ctx.fill();
+  });
+
+  const freshMs=5000;
+  ms.tgt.forEach(p=>{
+    const pt=mapPt(p.lon,p.lat,L); const x=pt[0], y=pt[1];
+    const col=p.oos?'#ff5f6d':'#3fd0e0';
+    const fresh=(Date.now()-p.ts)<freshMs;
+    if(fresh){ const rr=7+5*Math.sin(now/220)*Math.sin(now/220); ctx.beginPath(); ctx.arc(x,y,rr,0,6.283); ctx.strokeStyle=col; ctx.globalAlpha=.55; ctx.lineWidth=1.2; ctx.stroke(); ctx.globalAlpha=1; }
+    const sz=3+Math.min(4,p.count*0.8);
+    ctx.beginPath(); ctx.arc(x,y,sz,0,6.283); ctx.fillStyle=col; ctx.fill();
+    if(p.oos){ ctx.strokeStyle='#ff5f6d'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(x,y,sz+3,0,6.283); ctx.stroke(); }
+    ctx.fillStyle='rgba(215,232,244,.9)'; ctx.font='10px sans-serif';
+    ctx.fillText(`${p.label}${p.count>1?' ×'+p.count:''}`, x+sz+3, y+3);
+    mapHit.push({x,y,r:sz+8,label:p.label,info:`目标 · ${p.label}${p.province?'（'+p.province+'）':''} · ${p.count} 条事件`+(p.oos?' · 越界':''), events:p.events});
+  });
+  ms.src.forEach(p=>{
+    const pt=mapPt(p.lon,p.lat,L); const x=pt[0], y=pt[1];
+    ctx.save(); ctx.translate(x,y); ctx.rotate(Math.PI/4);
+    ctx.fillStyle='#ff9f43'; ctx.fillRect(-3,-3,6,6); ctx.restore();
+    ctx.fillStyle='rgba(255,190,130,.9)'; ctx.font='10px sans-serif';
+    ctx.fillText(`源 ${p.label}${p.count>1?' ×'+p.count:''}`, x+7, y-4);
+    mapHit.push({x,y,r:9,label:p.label,info:`执行方/攻击源 · ${p.label} · ${p.count} 条事件`, events:p.events});
+  });
+
+  $('mapStat').textContent = `目标 ${ms.tgt.length} · 源 ${ms.src.length} · 飞线 ${ms.fly.length}` + (REPLAY?' · 回放':'');
+}
+
+/* ============ 日志 ============ */
+function evPass(e){
+  if(srcFilter.size && !srcFilter.has(e.source)) return false;
+  if(feedQuery){
+    const q=feedQuery.toLowerCase();
+    const hay=[e.action,e.summary,e.kind,e.phase,e.source,
+               e.target&&(e.target.id+' '+e.target.label+' '+e.target.ip),
+               e.geo&&(e.geo.province+' '+e.geo.city+' '+e.geo.label), e.actor&&e.actor.label].join(' ').toLowerCase();
+    if(!hay.includes(q)) return false;
+  }
+  return true;
+}
+function renderFeed(st){
+  const evs=(st.events||[]).filter(evPass);
+  const total=(st.events||[]).length;
+  $('feedCount').textContent=`${evs.length}/${total} 条 · 新→旧`;
+  const shown=evs.slice(-160).reverse();
+  const html=shown.map(e=>{
+    const trust=e.source_trust||'agent_claim';
+    const geo=e.geo; const gtxt = geo && (geo.city||geo.province||geo.label) ? (geo.precision==='fallback' ? geo.label : (geo.city||geo.province)) : '';
+    const isHot = e.kind==='detect' && (e.actor && !['agent-kali','human-operator','range-sentinel'].includes(e.actor.id));
+    return `<div class="ev${isHot?' hot':''}" data-eid="${esc(e.event_id)}">
+      <span class="kd" style="background:${KIND_COLOR[e.kind]||'#7d90a6'}"></span>
+      <div style="min-width:0">
+        <div class="s"><span class="act">${esc(e.action)}</span><b>${esc(redact(e.summary||''))}</b></div>
+        <div class="sub">
+          <span class="tg tr-${esc(trust)}" title="来源可信度">${esc(TRUST_LABEL[trust]||trust)}</span>
+          <span class="tg">${esc(KIND_ZH[e.kind]||e.kind)}</span>
+          <span class="tg">${esc(e.target&&(e.target.label||e.target.id)||'')}</span>
+          ${gtxt?`<span class="tg" style="color:#8fb7c9">${esc(gtxt)}</span>`:''}
+          <span class="gk">${esc(e.source||'')}</span>
+        </div>
+      </div>
+      <span class="t">${fmtT(e.ts)}</span>
+    </div>`;
+  }).join('');
+  $('feed').innerHTML = html || `<div class="empty">没有符合条件的日志</div>`;
+}
+
+/* ============ 泳道 + 回放游标 ============ */
+function renderTimeline(st){
+  const evs=(st.events||[]);
+  const lanesDef=[
+    {key:'battle', name:'攻防', pick:e=>ATTACK_KINDS.has(e.kind)||e.kind==='detect'},
+    {key:'recon', name:'侦察', pick:e=>e.phase==='recon'},
+    {key:'analysis', name:'分析', pick:e=>e.phase==='analysis'},
+    {key:'validation', name:'验证', pick:e=>e.phase==='validation'},
+    {key:'chain', name:'链路', pick:e=>e.phase==='chain'},
+    {key:'agent', name:'Agent 任务', pick:e=>e.source==='agent' && (e.kind==='recon'||e.kind==='note'||e.kind==='exploit'||e.kind==='lateral')}
+  ];
+  const ts=evs.map(e=>new Date(e.ts||0).getTime()).filter(v=>!isNaN(v)&&v>0);
+  const t0=ts.length?Math.min(...ts):Date.now(), t1=ts.length?Math.max(...ts):t0+1000;
+  const span=Math.max(1000, t1-t0);
+  let html='';
+  lanesDef.forEach(ld=>{
+    const list=evs.filter(ld.pick);
+    let marks='';
+    list.forEach(e=>{
+      const t=new Date(e.ts||0).getTime(); const x=Math.max(0,Math.min(100,((t-t0)/span)*100));
+      const col=KIND_COLOR[e.kind]||'#7d90a6';
+      const tipTxt=fmtT(e.ts)+' · '+e.action+' · '+redact(e.summary||'').slice(0,60);
+      if(ld.key==='battle' && e.kind==='detect'){
+        marks+=`<i style="left:${x}%;background:${col};border-radius:1px;width:2px;height:12px;margin:-6px 0 0 -1px;top:50%" data-eid="${esc(e.event_id)}" title="${esc(tipTxt)}"></i>`;
+      } else {
+        marks+=`<i style="left:${x}%;background:${col}" data-eid="${esc(e.event_id)}" title="${esc(tipTxt)}"></i>`;
+      }
+    });
+    html+=`<div class="lane"><span class="nm">${ld.name}${list.length?' · '+list.length:''}</span><span class="bar">${marks}</span></div>`;
+  });
+  $('tl').innerHTML=html;
+  const maxS = LIVE_MAX || (evs.length ? evs[evs.length-1].seq||0 : 0);
+  const scrub=$('scrub'); scrub.max=Math.max(0,maxS);
+  if(!scrub.__drag){ scrub.value = REPLAY ? REPLAY_SEQ : maxS; }
+  const curSeq = REPLAY ? REPLAY_SEQ : maxS;
+  $('scrubLbl').textContent = REPLAY ? `回放 seq ${curSeq} / ${maxS}` : `实时 · seq ${maxS} / ${maxS}`;
+  $('tlHint').textContent = REPLAY ? '回放中：地图/日志/泳道均为该时刻状态' : '与日志·飞线联动';
+}
+
+async function onScrub(v){
+  v=+v;
+  if(v >= LIVE_MAX){ return backToLive(); }
+  REPLAY=true; REPLAY_SEQ=v;
+  clearTimeout(scrubTimer);
+  scrubTimer=setTimeout(async()=>{
+    try{
+      const r=await fetch('/state?until='+v); const st=await r.json();
+      if(!st||!Array.isArray(st.events)) throw new Error('bad state');
+      const maxGot=st.events.reduce((m,e)=>Math.max(m,e.seq||0),0);
+      if(maxGot > v){ toast('当前服务不支持回放（需 Go 版服务）', false); return backToLive(); }
+      renderCore(st);
+    }catch(e){ toast('回放失败：'+e.message, false); }
+  }, 120);
+}
+async function backToLive(){
+  REPLAY=false; REPLAY_SEQ=0; $('scrub').value=LIVE_MAX;
+  try{ const r=await fetch('/state'); const st=await r.json(); apply(st); }catch(e){}
+}
+
+/* ============ 底部标签页 ============ */
+function renderTabs(st){
+  const body=$('tabBody');
+  if(TAB==='terminal') body.innerHTML=tabTerminal(st);
+  else if(TAB==='dialog') body.innerHTML=tabDialog(st);
+  else if(TAB==='weapons') body.innerHTML=tabWeapons();
+  else if(TAB==='learn') body.innerHTML=tabLearn(st);
+}
+function isExecToolEv(e){
+  const t=String((e.meta&&e.meta.tool)||'');
+  if(!t || !/(bash|shell|terminal|exec|command|computer|process_manage|browser_exec)/i.test(t)) return false;
+  return !!(e.evidence && (e.evidence.request || e.evidence.response));
+}
+function tabTerminal(st){
+  const evs=(st.events||[]).filter(e=>e.kind==='terminal' || (e.terminal && (e.terminal.cmd||e.terminal.output)) || isExecToolEv(e));
+  if(!evs.length) return `<div class="empty">暂无终端回显。Agent 在 Kali 终端敲的命令与回显（Hermes 镜像 / Claude JSONL / /hook）会实时滚在这里（只读）。</div>`;
+  return evs.slice(-60).map(e=>{
+    const tool=(e.meta&&e.meta.tool)||'';
+    const cmd=(e.terminal&&e.terminal.cmd)||(e.evidence&&e.evidence.request)||'';
+    const out=(e.terminal&&e.terminal.output)||(e.evidence&&e.evidence.response)||((e.meta&&e.meta.status==='running')?'（执行中…）':e.summary)||'';
+    const who=`${fmtT(e.ts)} · ${e.actor&&e.actor.label||''}${tool?(' · '+tool):''}${(e.terminal&&e.terminal.actor)?(' · '+e.terminal.actor):''} · exit=${(e.terminal&&e.terminal.exit_code)??'-'}`;
+    return `<pre class="term"><span class="h">${esc(who)}</span><span class="c">$ ${esc(redact(stripAnsi(cmd)))}</span>\n${esc(redact(stripAnsi(out)))}</pre>`;
+  }).join('');
+}
+function tabDialog(st){
+  const evs=(st.events||[]).filter(e=>e.source_trust==='agent_claim' && e.kind!=='config' && e.kind!=='terminal' && e.kind!=='gate');
+  if(!evs.length) return `<div class="empty">暂无 Agent 对话（对话 = Agent 说给人听的语言；工具输出在「Kali 终端」里）。</div>`;
+  return evs.slice(-80).map(e=>{
+    const txt = redact(e.summary || (e.evidence && (e.evidence.request||e.evidence.note)) || '');
+    return `<div class="bubble"><span class="t">${fmtT(e.ts)} · ${esc(e.actor&&e.actor.label||'Agent')}</span>${esc(txt)}</div>`;
+  }).join('');
+}
+function tabWeapons(){
+  if(!WEAPONS_OK) return `<div class="empty">武器库未加载（/weapons 不可用）</div>`;
+  if(!WEAPONS.length) return `<div class="empty">武器库为空。在启动器里勾选要开放给 Agent 的条目，或在 weapons.json 里添加。</div>`;
+  const rows=WEAPONS.map(w=>{
+    const auto=!!w.auto; const cmd=(w.cmd_template||[]).join(' ')||w.tool||'';
+    const risk=String(w.risk||'medium');
+    return `<div class="wrow">
+      <span class="cb${auto?' on':''}" title="${auto?'已勾选：Agent 可自动使用':'未勾选：不下发给 Agent'}">${auto?'✓':''}</span>
+      <span class="id">${esc(w.id)}</span>
+      <span class="nm">${esc(w.name||w.id)}</span>
+      <span class="cmd">${esc(cmd)}</span>
+      <span class="risk ${esc(risk)}" style="justify-self:start">${esc(risk)}</span>
+      <span class="id">${esc((w.maps&&w.maps.attack)||w.layer||'')}</span>
+    </div>`;
+  }).join('');
+  return `<div class="empty" style="padding:0 0 6px">列表只读 · 勾选=允许 Agent 自动使用（在启动器里改，改动会写入事件流）</div>` + rows;
+}
+function learnCards(st){
+  const map=new Map();
+  (st.events||[]).forEach(e=>{
+    if(!ATTACK_KINDS.has(e.kind) && e.kind!=='recon') return;
+    const tool=(e.meta&&e.meta.tool)||e.action||'unknown';
+    let c=map.get(tool);
+    if(!c){ c={tool, n:0, confirmed:0, gains:new Set(), cmds:[], out:'', ex:''}; map.set(tool,c); }
+    c.n++; if(e.confidence==='confirmed') c.confirmed++;
+    (e.gain||[]).forEach(g=>c.gains.add(g));
+    const req=e.evidence&&e.evidence.request; if(req && c.cmds.length<3) c.cmds.push(req);
+    const resp=e.evidence&&e.evidence.response; if(resp && !c.out) c.out=resp;
+    if(e.summary) c.ex=e.summary;
+  });
+  return [...map.values()];
+}
+function tabLearn(st){
+  const cards=learnCards(st);
+  if(!cards.length) return `<div class="empty">本次启动还没有可学的工具用法。打完一轮后，这里会按工具汇总命令示例、输出与「怎么看出问题」。</div>`;
+  const wpMap=new Map(WEAPONS.map(w=>[w.tool||w.id,w]));
+  const html=cards.map(c=>{
+    const w=wpMap.get(c.tool);
+    return `<div class="lcard">
+      <h4>${esc(c.tool)} <span class="tag">${c.n} 次</span>${c.confirmed?`<span class="tag">已确认 ${c.confirmed}</span>`:''}</h4>
+      <div class="meta">${[...c.gains].map(g=>`<span class="tag">${esc(g)}</span>`).join('')}${w?`<span class="tag">${esc(w.risk||'')}</span>`:''}</div>
+      ${c.cmds[0]?`<pre>${esc(redact(c.cmds[0]).slice(0,240))}</pre>`:''}
+      ${c.ex?`<div>看什么：${esc(redact(c.ex).slice(0,120))}</div>`:''}
+      ${w&&w.docs?`<div class="meta">文档：${esc(w.docs)}</div>`:''}
+    </div>`;
+  }).join('');
+  return `<div class="empty" style="padding:0 0 6px">按工具汇总本场用法 <button class="mini-btn" id="btnLearnDl" style="margin-left:8px">导出学习卡 .md</button></div>` + html;
+}
+function downloadLearn(st){
+  const cards=learnCards(st);
+  let md='# 本次启动工具学习卡\n\n';
+  cards.forEach(c=>{
+    md+=`## ${c.tool}（${c.n} 次${c.confirmed?`，已确认 ${c.confirmed}`:''}）\n`;
+    if(c.gains.size) md+=`- 映射：${[...c.gains].join(', ')}\n`;
+    c.cmds.forEach(cmd=>{ md+=`- 命令示例：\n\n\`\`\`\n${redact(cmd)}\n\`\`\`\n`; });
+    if(c.out) md+=`- 输出摘录：\n\n\`\`\`\n${redact(c.out).slice(0,600)}\n\`\`\`\n`;
+    if(c.ex) md+=`- 怎么看出问题：${redact(c.ex)}\n`;
+    md+='\n';
+  });
+  const blob=new Blob([md],{type:'text/markdown;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='learn-cards.md'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+
+/* ============ 抽屉：事件详情 ============ */
+function openEventDrawer(e){
+  const geo=e.geo, ag=e.actor_geo;
+  const gtxt = geo ? [geo.country,geo.province,geo.city,geo.label,geo.precision?('精度:'+geo.precision):'',geo.source?('来源:'+geo.source):''].filter(Boolean).join(' / ') : '—';
+  const agtxt = ag ? [ag.province,ag.city,ag.label].filter(Boolean).join(' / ') : '—';
+  const ev=e.evidence||{};
+  let h=`<header><div style="flex:1;min-width:0">
+      <div style="font-size:14px;font-weight:700">${esc(e.action)} <span class="tg tr-${esc(e.source_trust||'')}">${esc(TRUST_LABEL[e.source_trust]||e.source_trust||'')}</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-top:2px">${esc(e.event_id)} · seq ${esc(e.seq)} · ${esc(e.ts)}</div>
+    </div><button class="mini-btn" onclick="closeDrawer()">关闭</button></header>
+    <div class="body"><div class="kv">
+      <div>阶段</div><div>${esc(PHASE_NAME[e.phase]||e.phase)} · ${esc(KIND_ZH[e.kind]||e.kind)}</div>
+      <div>来源</div><div>${esc(e.source)} · 可信度 ${esc(TRUST_LABEL[e.source_trust]||e.source_trust||'—')}</div>
+      <div>执行方</div><div>${esc(e.actor&&e.actor.label||'')} ${esc(e.actor&&e.actor.id||'')}</div>
+      <div>目标</div><div>${esc(e.target&&(e.target.label||e.target.id)||'')} ${esc(e.target&&e.target.ip||'')}</div>
+      <div>目标地理</div><div>${esc(gtxt)}</div>
+      <div>执行方地理</div><div>${esc(agtxt)}</div>
+      <div>置信度</div><div>${esc(e.confidence)}</div>
+      <div>关联</div><div>${esc(e.parent_id||'—')}</div>
+      <div>映射</div><div>${esc((e.gain||[]).join(', ')||'—')}</div>
+    </div>
+    <div style="font-size:12px;color:#cfdcea;margin-bottom:8px">${esc(redact(e.summary||''))}</div>`;
+  if(ev.request) h+=`<div style="color:var(--dim);font-size:10.5px">请求</div><pre class="blk">${esc(redact(ev.request))}</pre>`;
+  if(ev.response) h+=`<div style="color:var(--dim);font-size:10.5px">响应/证据</div><pre class="blk">${esc(redact(ev.response))}</pre>`;
+  if(ev.note) h+=`<pre class="blk">${esc(redact(ev.note))}</pre>`;
+  if(e.terminal) h+=`<pre class="blk">$ ${esc(redact(stripAnsi(e.terminal.cmd||'')))}\n${esc(redact(stripAnsi(e.terminal.output||'')))}</pre>`;
+  h+='</div>';
+  document.querySelector('#drawer .pane').innerHTML=h; $('drawer').style.display='block';
+}
+function closeDrawer(){ $('drawer').style.display='none'; }
+
+/* ============ 主渲染 ============ */
+function renderCore(st){
+  STATE=st;
+  if(st.events&&st.events.length) lastSeq=Math.max(lastSeq, st.events[st.events.length-1].seq||0);
+  try{
+    renderHeader(st); renderAlerts(st); renderFeed(st); renderTimeline(st); renderTabs(st);
+  }catch(e){ (window.__errs=window.__errs||[]).push('render:'+e.message); }
+}
+function apply(st){
+  if(!st) return;
+  renderCore(st);
+  if(!REPLAY){ LIVE_MAX=Math.max(LIVE_MAX,lastSeq); }
+}
+function applyDelta(d){
+  if(!STATE||REPLAY) return;
+  const nm=new Map(STATE.nodes.map(n=>[n.id,n]));
+  (d.nodes_del||[]).forEach(id=>nm.delete(id));
+  (d.nodes_up||[]).forEach(n=>nm.set(n.id,n));
+  STATE.nodes=[...nm.values()];
+  const ek=e=>e.from+'|'+e.to+'|'+e.kind;
+  const em=new Map(STATE.edges.map(e=>[ek(e),e]));
+  (d.edges_del||[]).forEach(k=>em.delete(k));
+  (d.edges_up||[]).forEach(e=>em.set(ek(e),e));
+  STATE.edges=[...em.values()];
+  if(d.new_events&&d.new_events.length){
+    STATE.events=STATE.events.concat(d.new_events);
+    if(STATE.events.length>3000) STATE.events=STATE.events.slice(-3000);
+  }
+  if(d.score) STATE.score=d.score;
+  if(d.alerts) STATE.alerts=d.alerts;
+  if(d.counters) STATE.counters=d.counters;
+  if(d.timeline) STATE.timeline=d.timeline;
+  if(d.radar) STATE.radar=d.radar;
+  if('scope' in d) STATE.scope=d.scope;
+  if('seq' in d && d.seq) LIVE_MAX=Math.max(LIVE_MAX, d.seq);
+  renderCore(STATE);
+}
+
+/* ============ rAF 动画：PPI + 地图 ============ */
+let frameN=0;
+function loop(now){
+  lastFrame=now; frameN++;
+  try{
+    if(STATE){
+      if(frameN%3===0) drawPPI(STATE);
+      drawMapFrame(STATE);
+    }
+  }catch(e){ (window.__errs=window.__errs||[]).push('loop:'+e.message); }
+  requestAnimationFrame(loop);
+}
+
+/* ============ 大屏 / 屏保 / 背景（沿用 v1） ============ */
+let bg3dStarted=false;
+function startBg3d(){
+  const cv=$('bg3d'); if(!cv||bg3dStarted) return; bg3dStarted=true;
+  const ctx=cv.getContext('2d'); let W=0,H=0,dpr=1;
+  function resize(){ dpr=Math.min(2,window.devicePixelRatio||1); W=cv.width=Math.floor(innerWidth*dpr); H=cv.height=Math.floor(innerHeight*dpr);
+    cv.style.width=innerWidth+'px'; cv.style.height=innerHeight+'px'; }
+  addEventListener('resize', resize); resize();
+  const HORIZON=0.54, NEAR=1.6, FAR=52, STEP=1.8, racks=[], packets=[];
+  for(let i=0;i<110;i++) racks.push({x:(Math.random()-0.5)*30, z:2+Math.random()*46, h:0.5+Math.random()*3.4, ph:Math.random()*6.283, sp:0.6+Math.random()*2.2});
+  for(let i=0;i<26;i++) packets.push({lane:-18+Math.round(Math.random()*18)*2, z:2+Math.random()*44, v:3+Math.random()*9});
+  let t=0, last=performance.now();
+  function proj(x,y,z){ const s=(H*0.92)/z; return [W/2+x*s, H*HORIZON-y*s]; }
+  function draw(){
+    const bg=ctx.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#02060a'); bg.addColorStop(.5,'#04101a'); bg.addColorStop(1,'#010406');
+    ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+    const hz=H*HORIZON;
+    const hg=ctx.createLinearGradient(0,hz-150*dpr,0,hz+30*dpr);
+    hg.addColorStop(0,'rgba(0,0,0,0)'); hg.addColorStop(.8,'rgba(30,130,160,0.26)'); hg.addColorStop(1,'rgba(90,230,255,0.06)');
+    ctx.fillStyle=hg; ctx.fillRect(0,hz-150*dpr,W,180*dpr);
+    const off=(t*5.5)%STEP; ctx.lineWidth=Math.max(1,dpr*0.9);
+    for(let z=NEAR; z<FAR; z+=STEP){ const zz=z+(STEP-off); const a=Math.max(0,1-zz/FAR)*0.52; if(a<0.02) continue;
+      const l=proj(-26,-1,zz), r=proj(26,-1,zz); ctx.strokeStyle='rgba(53,208,224,'+a.toFixed(3)+')';
+      ctx.beginPath(); ctx.moveTo(l[0],l[1]); ctx.lineTo(r[0],r[1]); ctx.stroke(); }
+    for(let x=-26; x<=26; x+=2){ const n=proj(x,-1,NEAR), f=proj(x,-1,FAR); const a=Math.abs(x)<4?0.42:0.22;
+      ctx.strokeStyle='rgba(45,170,200,'+a+')'; ctx.beginPath(); ctx.moveTo(n[0],n[1]); ctx.lineTo(f[0],f[1]); ctx.stroke(); }
+    for(const r of racks){ const zz=r.z-(t*1.6%46); if(zz<=NEAR||zz>=FAR) continue;
+      const base=proj(r.x,-1,zz), top=proj(r.x,-1+r.h,zz), depth=1-zz/FAR, a=0.10+depth*0.55;
+      const pulse=0.55+0.45*Math.sin(t*r.sp+r.ph);
+      ctx.strokeStyle='rgba(70,220,240,'+(a*0.7).toFixed(3)+')'; ctx.lineWidth=Math.max(1,dpr*0.8);
+      ctx.beginPath(); ctx.moveTo(base[0],base[1]); ctx.lineTo(top[0],top[1]); ctx.stroke();
+      const rr=Math.max(1.2*dpr,3.4*dpr*depth); const g=ctx.createRadialGradient(top[0],top[1],0,top[0],top[1],rr*3);
+      g.addColorStop(0,'rgba(160,255,255,'+(0.55*pulse*depth).toFixed(3)+')'); g.addColorStop(1,'rgba(60,200,230,0)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(top[0],top[1],rr*3,0,6.283); ctx.fill(); }
+    for(const p of packets){ p.z-=p.v*0.016; if(p.z<NEAR){p.z=FAR; p.lane=-18+Math.round(Math.random()*18)*2;}
+      const a=Math.max(0,1-p.z/FAR)*0.8; const pt=proj(p.lane,-0.9,p.z);
+      ctx.fillStyle='rgba(127,232,245,'+a.toFixed(2)+')'; ctx.beginPath(); ctx.arc(pt[0],pt[1],Math.max(1*dpr,2.6*dpr*(1-p.z/FAR)),0,6.283); ctx.fill(); }
+    ctx.fillStyle='rgba(0,0,0,0.10)'; for(let y=(t*40)%3; y<H; y+=3*dpr) ctx.fillRect(0,y,W,1);
+    const vg=ctx.createRadialGradient(W/2,H*0.52,Math.min(W,H)*0.25,W/2,H*0.52,Math.max(W,H)*0.78);
+    vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.72)'); ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+    const Lg=26*dpr, pad=14*dpr; ctx.strokeStyle='rgba(53,208,224,'+(0.22+0.10*Math.sin(t*2)).toFixed(3)+')'; ctx.lineWidth=Math.max(1,dpr);
+    [[pad,pad,1,1],[W-pad,pad,-1,1],[pad,H-pad,1,-1],[W-pad,H-pad,-1,-1]].forEach(([x,y,sx,sy])=>{
+      ctx.beginPath(); ctx.moveTo(x,y+sy*Lg); ctx.lineTo(x,y); ctx.lineTo(x+sx*Lg,y); ctx.stroke(); });
+  }
+  function lp(now){ const dt=Math.min(60, now-last); last=now;
+    if(!document.hidden && document.body.classList.contains('kiosk')){ t+=dt/1000; draw(); }
+    requestAnimationFrame(lp); }
+  requestAnimationFrame(lp);
+}
+
+let idleTimer=null, attractOn=false;
+const IDLE_MS=45000;
+const NO_ATTRACT=new URLSearchParams(location.search).has('noattract');
+function armIdle(){ clearTimeout(idleTimer); if(NO_ATTRACT) return; if(!document.body.classList.contains('kiosk')) return;
+  idleTimer=setTimeout(()=>{ document.body.classList.add('idle'); showAttract(); }, IDLE_MS); }
+function showAttract(){
+  const sc=STATE&&STATE.scope?STATE.scope.raw:'未设置授权范围';
+  const score=STATE&&STATE.score?STATE.score.total:0;
+  const n=STATE?STATE.nodes.length:0;
+  const ev=STATE&&STATE.events.length?STATE.events[STATE.events.length-1]:null;
+  const meta=$('attractMeta');
+  if(meta){ meta.innerHTML=`范围 <b>${esc(sc)}</b><br>得分 <b>${score}</b> · 事件 <b>${STATE?STATE.events.length:0}</b> · 目标 <b>${n}</b>`+
+    (ev?`<br><span style="color:#5b7285">最近：${esc((ev.summary||ev.action||'').slice(0,44))}</span>`:''); }
+  $('attract').classList.add('on'); attractOn=true;
+}
+function hideAttract(){ $('attract').classList.remove('on'); document.body.classList.remove('idle'); attractOn=false; armIdle(); }
+function enterKiosk(){ document.body.classList.add('kiosk'); startBg3d(); armIdle();
+  setTimeout(()=>{ if(STATE) renderCore(STATE); }, 200); }
+function exitKiosk(){ document.body.classList.remove('kiosk','idle'); $('attract').classList.remove('on'); attractOn=false;
+  clearTimeout(idleTimer); setTimeout(()=>{ if(STATE) renderCore(STATE); }, 150); }
+function closeKiosk(){ exitKiosk(); try{ fetch('/kiosk/close',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); }catch(e){} }
+
+/* ============ 启动 ============ */
+async function loadWeapons(){
+  try{ const r=await fetch('/weapons'); const j=await r.json(); WEAPONS=j.weapons||[]; WEAPONS_OK=true; }
+  catch(e){ WEAPONS_OK=false; }
+}
+async function boot(){
+  setInterval(()=>{ $('hClock').textContent=hms(); }, 1000); $('hClock').textContent=hms();
+  $('kioskHint').addEventListener('click', closeKiosk);
+  document.querySelector('#drawer .mask').addEventListener('click', closeDrawer);
+  window.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if($('drawer').style.display==='block') closeDrawer();
+    else if(attractOn) hideAttract(); } });
+  window.addEventListener('mousemove',()=>{ if(attractOn) hideAttract(); else armIdle(); });
+  window.addEventListener('dblclick',()=>{ if(!document.body.classList.contains('kiosk')) return; if(attractOn) hideAttract(); else showAttract(); });
+  const _qp = new URLSearchParams(location.search);
+  if(_qp.has('lowfx')) document.body.classList.add('lowfx');   // 低动效：关 3D 背景与淡入动画
+  if(_qp.has('kiosk')) enterKiosk();
+  document.querySelectorAll('#hSrcF button').forEach(b=>b.addEventListener('click',()=>{
+    const s=b.dataset.s; if(srcFilter.has(s)) srcFilter.delete(s); else srcFilter.add(s);
+    b.classList.toggle('on', srcFilter.has(s)); if(STATE) renderCore(STATE);
+  }));
+  $('feedSearch').addEventListener('input', e=>{ feedQuery=e.target.value.trim(); if(STATE) renderFeed(STATE); });
+  const openFromEl=(el)=>{ const t=el.closest('[data-eid]'); const id=t&&t.dataset.eid; if(!id||!STATE) return;
+    const e=(STATE.events||[]).find(x=>x.event_id===id); if(e) openEventDrawer(e); };
+  $('feed').addEventListener('click', e=>openFromEl(e.target));
+  $('tl').addEventListener('click', e=>openFromEl(e.target));
+  $('ppi').addEventListener('click', e=>{ let best=null,bd=1e9;
+    ppiHit.forEach(h=>{ const d=Math.hypot(h.x-e.offsetX,h.y-e.offsetY); if(d<bd){bd=d;best=h} });
+    if(best&&bd<best.r){ const ev=(STATE.events||[]).find(x=>(x.target&&x.target.id===best.id)||(x.actor&&x.actor.id===best.id));
+      if(ev) openEventDrawer(ev); } });
+  const mapCv=$('map'), tip=$('mapTip');
+  mapCv.addEventListener('mousemove', e=>{
+    const r=mapCv.getBoundingClientRect(); const mx=e.clientX-r.left, my=e.clientY-r.top;
+    let best=null,bd=14; mapHit.forEach(h=>{ const d=Math.hypot(h.x-mx,h.y-my); if(d<bd){bd=d;best=h} });
+    if(best){ tip.style.display='block'; tip.textContent=best.info;
+      tip.style.left=Math.min(r.width-220, mx+12)+'px'; tip.style.top=Math.max(0,my-10)+'px'; mapCv.style.cursor='pointer'; }
+    else { tip.style.display='none'; mapCv.style.cursor='crosshair'; }
+  });
+  mapCv.addEventListener('mouseleave', ()=>{ tip.style.display='none'; });
+  mapCv.addEventListener('click', e=>{ let best=null,bd=12;
+    mapHit.forEach(h=>{ const d=Math.hypot(h.x-e.offsetX,h.y-e.offsetY); if(d<bd){bd=d;best=h} });
+    if(best&&best.events&&best.events.length) openEventDrawer(best.events[best.events.length-1]); });
+  const scrub=$('scrub');
+  scrub.addEventListener('pointerdown', ()=>{ scrub.__drag=true; });
+  scrub.addEventListener('pointerup', ()=>{ scrub.__drag=false; });
+  scrub.addEventListener('input', ()=>{ scrub.__drag=true; onScrub(scrub.value); });
+  scrub.addEventListener('change', ()=>{ scrub.__drag=false; onScrub(scrub.value); });
+  $('btnLive').addEventListener('click', backToLive);
+  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{
+    TAB=b.dataset.t; document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on', x===b));
+    if(tabsCollapsed){ tabsCollapsed=false; $('tabsPanel').classList.remove('collapsed'); $('tabToggle').textContent='收起'; }
+    if(STATE) renderTabs(STATE);
+  }));
+  $('tabToggle').addEventListener('click',()=>{ tabsCollapsed=!tabsCollapsed;
+    $('tabsPanel').classList.toggle('collapsed', tabsCollapsed); $('tabToggle').textContent=tabsCollapsed?'展开':'收起'; });
+  $('tabBody').addEventListener('click', e=>{ if(e.target&&e.target.id==='btnLearnDl'&&STATE) downloadLearn(STATE); });
+  await loadWeapons();
+  try{ const r=await fetch('/state'); const st=await r.json(); apply(st); }catch(e){ toast('加载 /state 失败', false); }
+  const dot=$('connDot'), txt=$('connTxt');
+  const es=new EventSource('/stream');
+  es.addEventListener('state', ev=>{ dot.classList.add('live'); if(!REPLAY){ txt.textContent='实时'; }
+    try{ const d=JSON.parse(ev.data); apply(d.state||d, d.event); }catch(e){} });
+  es.addEventListener('delta', ev=>{ dot.classList.add('live'); if(!REPLAY) txt.textContent='实时';
+    try{ if(!REPLAY) applyDelta(JSON.parse(ev.data)); }catch(e){ (window.__errs=window.__errs||[]).push('delta:'+e.message); } });
+  es.onerror=()=>{ dot.classList.remove('live'); if(!REPLAY) txt.textContent='重连中…'; };
+  requestAnimationFrame(loop);
+}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# 运行时数据：每个端口一套（data/<port>/），交付时不必带上历史靶场数据
+data/*
+!data/sample_claude.jsonl
+!data/sample_eve.jsonl
+
+# C# 构建产物
+launcher-cs/bin/
+launcher-cs/obj/
+.vs/
+*.user
+*.suo
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 临时/本地
+*.log
+!data/sample_*.jsonl
+
+# 本地启动器设置 / 运行时
+launcher.json
